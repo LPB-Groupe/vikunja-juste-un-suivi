@@ -10,7 +10,7 @@ version modifiée d'un logiciel AGPL servi en ligne doit pouvoir en obtenir le c
 
 ## Ce qui change par rapport à Vikunja
 
-De l'habillage, et deux ajouts fonctionnels (en fin de liste) :
+De l'habillage, et trois ajouts fonctionnels (en fin de liste) :
 
 - logo, favicon et icônes de l'application ;
 - couleur principale (vert `#286355`) et typographie (Public Sans) de l'interface ;
@@ -34,6 +34,14 @@ De l'habillage, et deux ajouts fonctionnels (en fin de liste) :
     crée qu'à l'inscription par mot de passe : il naît désormais aussi à la première connexion
     « Juste un CR » et avec les comptes créés d'avance. `PUT /api/v1/jus/filtres` (même secret que
     `/jus/comptes`) le pose sur les comptes actifs qui ne l'ont pas encore ; rejouable sans effet.
+- **Comptes d'agents** ([`code/jus_agents.go`](code/jus_agents.go)) : un programme qui travaille avec
+  son propre compte ne peut ni clore une tâche, ni poser un label réservé à une personne. Le serveur
+  répond 403, avec le motif, et l'écrit dans son journal (`[jus] refus`). Deux variables, sans effet
+  si la première est absente :
+  - `JUS_COMPTES_AGENTS` : noms d'utilisateur, séparés par des virgules. À tenir à jour si un compte
+    est renommé. Leurs comptes robots et leurs liens de partage suivent la même règle ;
+  - `JUS_LABELS_RESERVES` : titres de labels, séparés par des virgules, comparés sans tenir compte de
+    la casse, des accents ni des espaces.
 
 « Propulsé par Vikunja » reste affiché en bas du menu et mène ici.
 

@@ -402,6 +402,49 @@ def filtres(r: Path) -> None:
               '"assignees": "The assignees of the task (\\"me\\" for yourself: assignees in me)",')
 
 
+def agents(r: Path) -> None:
+    """Clore une tâche et poser certains labels restent à une personne : un compte
+    d'agent ne le peut pas (code/jus_agents.go). Sans effet tant que
+    JUS_COMPTES_AGENTS n'est pas posé."""
+    print("Comptes d'agents")
+    shutil.copyfile(ICI / "code" / "jus_agents.go", r / "pkg/models/jus_agents.go")
+    shutil.copyfile(ICI / "code" / "jus_agents_test.go", r / "pkg/models/jus_agents_test.go")
+    shutil.copyfile(ICI / "code" / "jus_agents_web_test.go", r / "pkg/webtests/jus_agents_test.go")
+
+    def garde(appel: str, retrait: str = "\t") -> str:
+        return (f"{retrait}// Juste un suivi : comptes d'agents (jus_agents.go).\n"
+                f"{retrait}if err := {appel}; err != nil {{\n{retrait}\treturn err\n{retrait}}}\n")
+
+    # Labels : création, renommage, pose unitaire, pose groupée, duplication.
+    f = "pkg/models/label.go"
+    ancre = "\t_, err = s.Insert(l)\n\treturn\n"
+    remplacer(r, f, ancre, garde('jusRefuserTitres(s, a, "créer", 0, l.Title)') + ancre)
+    ancre = "\n\t_, err = s.\n\t\tID(l.ID).\n"
+    remplacer(r, f, ancre, "\n" + garde('jusRefuserTitres(s, a, "renommer", 0, l.Title)') + ancre)
+    f = "pkg/models/label_task.go"
+    ancre = "\tlt.ID = 0\n\t_, err = s.Insert(lt)\n"
+    remplacer(r, f, ancre, garde('jusRefuserLabels(s, auth, "poser", lt.TaskID, lt.LabelID)') + ancre)
+    ancre = "\t// If we don't have any new labels, delete everything right away. Saves us some hassle.\n"
+    remplacer(r, f, ancre, garde("jusRefuserAjouts(s, creator, t, labels)") + "\n" + ancre)
+    ancre = "\tif len(labelTasks) > 0 {\n\t\tif _, err := s.Insert(&labelTasks); err != nil {\n"
+    remplacer(r, "pkg/models/task_duplicate.go", ancre, garde("jusRefuserLabelsCopies(s, doer, labelTasks)") + ancre)
+    ancre = "\tfor _, lt := range labelTasks {\n\t\tlt.ID = 0\n\t\tlt.TaskID = newTaskIDs[lt.TaskID]\n"
+    remplacer(r, "pkg/models/project_duplicate.go", ancre,
+              garde("jusRefuserLabelsCopies(s, doer, labelTasks)").replace("return err", "return nil, err") + ancre)
+
+    # Clôture : à la création, à la mise à jour (unitaire ou groupée), par le Kanban.
+    f = "pkg/models/tasks.go"
+    ancre = "\t// Check if the project exists\n\tp, err := GetProjectSimpleByID(s, projectID)\n"
+    remplacer(r, f, ancre, garde("jusRefuserCreation(s, a, tasks)") + "\n" + ancre)
+    ancre = "\t\t\t\t\tt.Done = true\n\t\t\t\t\t_, err = s.Where(\"id = ?\", t.ID).\n"
+    remplacer(r, f, ancre, garde("jusRefuserCloture(s, a, t.ID)", "\t" * 5).replace("return err", "return nil, nil, err")
+              + ancre)
+    ancre = "\t// If the task is being moved between projects, make sure to move the bucket + index as well\n"
+    remplacer(r, f, ancre, "\tif t.Done && !ot.Done {\n" + garde("jusRefuserCloture(s, a, t.ID)", "\t\t") + "\t}\n\n" + ancre)
+    ancre = "\t\tif view.DoneBucketID == b.BucketID && !task.Done {\n"
+    remplacer(r, "pkg/models/kanban_task_bucket.go", ancre, ancre + garde("jusRefuserCloture(s, a, task.ID)", "\t\t\t"))
+
+
 if __name__ == "__main__":
     if len(sys.argv) != 2:
         sys.exit(__doc__)
@@ -411,5 +454,6 @@ if __name__ == "__main__":
     remplacer(racine, "frontend/src/i18n/lang/fr-FR.json", "Rien à faire \u2014 Passez", "Rien à faire. Passez")
     comptes(racine)
     filtres(racine)
+    agents(racine)
     sans_point_median(racine, "frontend/src/i18n/lang/fr-FR.json", minimum=20)
     print("✓ habillage appliqué")
