@@ -201,15 +201,63 @@ func TestJusAgentsIdentite(t *testing.T) {
 
 	for nom, a := range map[string]web.Auth{"compte": &user.User{ID: 1}, "robot": &user.User{ID: robot.ID},
 		"lien de partage": partage, "lien vu comme un compte": &user.User{ID: -2}} {
-		agent, err := jusCompteAgent(s, a)
+		agent, err := jusCompteListe(s, a, "JUS_COMPTES_AGENTS")
 		require.NoError(t, err, nom)
 		assert.Equal(t, "user1", agent, nom)
 	}
 	for nom, a := range map[string]web.Auth{"personne": &user.User{ID: 2}, "nom usurpé": &user.User{ID: 2, Username: "user1"}} {
-		agent, err := jusCompteAgent(s, a)
+		agent, err := jusCompteListe(s, a, "JUS_COMPTES_AGENTS")
 		require.NoError(t, err, nom)
 		assert.Empty(t, agent, nom)
 	}
+}
+
+// Un assistant : labels de sa liste refusés, clôture et autres labels permis.
+func TestJusAgentsAssistant(t *testing.T) {
+	banc := func(t *testing.T) (*xorm.Session, *user.User, *Label, *Label) {
+		s, assistant, valide := jusBanc(t)
+		t.Setenv("JUS_COMPTES_AGENTS", "autre-agent")
+		t.Setenv("JUS_COMPTES_ASSISTANTS", "User1")
+		t.Setenv("JUS_LABELS_RESERVES_ASSISTANTS", "étape:réservé")
+		fini := &Label{Title: "fini", CreatedByID: 1} // réservé aux seuls agents
+		_, err := s.Insert(fini)
+		require.NoError(t, err)
+		return s, assistant, valide, fini
+	}
+
+	t.Run("label de sa liste refusé par tous les chemins", func(t *testing.T) {
+		s, assistant, valide, _ := banc(t)
+		avant := jusLabelsDe(t, s, 1)
+		jusRefuse(t, (&LabelTask{TaskID: 1, LabelID: valide.ID}).Create(s, assistant))
+		jusRefuse(t, (&LabelTaskBulk{TaskID: 1, Labels: []*Label{{ID: valide.ID}}}).Create(s, assistant))
+		jusRefuse(t, (&Task{Title: "x", ProjectID: 1, Labels: []*Label{{ID: valide.ID}}}).Create(s, assistant))
+		jusRefuse(t, (&Label{Title: "Étape : Réservé"}).Create(s, assistant))
+		jusRefuse(t, (&Label{ID: 1, Title: "étape:réservé"}).Update(s, assistant))
+		assert.Equal(t, avant, jusLabelsDe(t, s, 1))
+	})
+
+	t.Run("son circuit normal : label validé retiré, fini posé, tâche close", func(t *testing.T) {
+		s, assistant, valide, fini := banc(t)
+		require.NoError(t, (&LabelTask{TaskID: 1, LabelID: valide.ID}).Create(s, &user.User{ID: 2}))
+		require.NoError(t, (&LabelTask{TaskID: 1, LabelID: fini.ID}).Create(s, assistant))
+		require.NoError(t, (&LabelTask{TaskID: 1, LabelID: valide.ID}).Delete(s, assistant))
+		require.NoError(t, (&Task{ID: 1, Title: "x", Done: true}).Update(s, assistant))
+		assert.True(t, jusClose(t, s, 1))
+	})
+
+	t.Run("sans compte d'agent listé", func(t *testing.T) {
+		s, assistant, valide, _ := banc(t)
+		t.Setenv("JUS_COMPTES_AGENTS", "")
+		jusRefuse(t, (&LabelTask{TaskID: 1, LabelID: valide.ID}).Create(s, assistant))
+		require.NoError(t, (&LabelTask{TaskID: 1, LabelID: valide.ID}).Create(s, &user.User{ID: 2}))
+	})
+
+	t.Run("dans les deux listes : les deux règles", func(t *testing.T) {
+		s, assistant, _, fini := banc(t)
+		t.Setenv("JUS_COMPTES_AGENTS", "user1")
+		jusRefuse(t, (&LabelTask{TaskID: 1, LabelID: fini.ID}).Create(s, assistant))
+		jusRefuse(t, (&Task{ID: 1, Title: "x", Done: true}).Update(s, assistant))
+	})
 }
 
 func TestJusAgentsReglagesVides(t *testing.T) {

@@ -29,8 +29,16 @@ package models
 // Un compte de la première liste ne peut ni clore une tâche, ni poser, créer ou
 // renommer un label pour lui donner un titre de la seconde. La règle suit aussi
 // ce que l'agent crée : ses comptes robots et ses liens de partage. Retirer un
-// label réservé et rouvrir une tâche restent permis. Sans JUS_COMPTES_AGENTS,
-// rien ne change.
+// label réservé et rouvrir une tâche restent permis.
+//
+// Une seconde paire de réglages vaut pour un assistant, qui mène ses tâches
+// jusqu'au bout et peut donc les clore, mais ne doit pas les valider :
+//
+//	JUS_COMPTES_ASSISTANTS          noms d'utilisateur
+//	JUS_LABELS_RESERVES_ASSISTANTS  titres de labels
+//
+// Mêmes règles sur les labels, sans celle de la clôture. Un compte présent dans
+// les deux listes suit les deux. Sans aucun compte listé, rien ne change.
 //
 // Les gardes sont posées dans les fonctions par où passent toutes les routes
 // (v1, v2, CalDAV, import, duplication), et non dans les routes elles-mêmes.
@@ -84,12 +92,18 @@ func jusListe(variable string, normaliser func(string) string) map[string]bool {
 	return liste
 }
 
-// jusCompteAgent rend le nom du compte d'agent derrière une requête, ou rien.
+// jusRegles : qui (variable des comptes) ne peut pas poser quoi (variable des labels).
+var jusRegles = []struct{ comptes, labels string }{
+	{"JUS_COMPTES_AGENTS", "JUS_LABELS_RESERVES"},
+	{"JUS_COMPTES_ASSISTANTS", "JUS_LABELS_RESERVES_ASSISTANTS"},
+}
+
+// jusCompteListe rend le nom du compte listé derrière une requête, ou rien.
 // Le compte est relu en base : avec un jeton d'API, il peut se réduire à son
 // identifiant.
-func jusCompteAgent(s *xorm.Session, a web.Auth) (string, error) {
-	agents := jusListe("JUS_COMPTES_AGENTS", strings.ToLower)
-	if len(agents) == 0 || a == nil {
+func jusCompteListe(s *xorm.Session, a web.Auth, variable string) (string, error) {
+	comptes := jusListe(variable, strings.ToLower)
+	if len(comptes) == 0 || a == nil {
 		return "", nil
 	}
 
@@ -112,7 +126,7 @@ func jusCompteAgent(s *xorm.Session, a web.Auth) (string, error) {
 		if !trouve {
 			return "", nil
 		}
-		if agents[strings.ToLower(u.Username)] {
+		if comptes[strings.ToLower(u.Username)] {
 			return u.Username, nil
 		}
 		id = u.BotOwnerID
@@ -128,19 +142,21 @@ func jusRefus(agent, action string, tache int64, label string) error {
 	return ErrJusReserve{"Le label « " + label + " » est réservé à une personne : le compte d'agent « " + agent + " » ne peut pas le poser."}
 }
 
-// jusRefuserTitres refuse à un compte d'agent un label au titre réservé.
+// jusRefuserTitres refuse à un compte listé un label au titre réservé.
 func jusRefuserTitres(s *xorm.Session, a web.Auth, action string, tache int64, titres ...string) error {
-	reserves := jusListe("JUS_LABELS_RESERVES", jusNormaliser)
-	for _, titre := range titres {
-		if !reserves[jusNormaliser(titre)] {
-			continue
-		}
-		agent, err := jusCompteAgent(s, a)
-		if err != nil {
-			return err
-		}
-		if agent != "" {
-			return jusRefus(agent, action, tache, titre)
+	for _, regle := range jusRegles {
+		reserves := jusListe(regle.labels, jusNormaliser)
+		for _, titre := range titres {
+			if !reserves[jusNormaliser(titre)] {
+				continue
+			}
+			compte, err := jusCompteListe(s, a, regle.comptes)
+			if err != nil {
+				return err
+			}
+			if compte != "" {
+				return jusRefus(compte, action, tache, titre)
+			}
 		}
 	}
 	return nil
@@ -148,7 +164,7 @@ func jusRefuserTitres(s *xorm.Session, a web.Auth, action string, tache int64, t
 
 // jusRefuserLabels : même règle, pour des labels connus par leur identifiant.
 func jusRefuserLabels(s *xorm.Session, a web.Auth, action string, tache int64, ids ...int64) error {
-	if len(ids) == 0 || os.Getenv("JUS_COMPTES_AGENTS") == "" {
+	if len(ids) == 0 || os.Getenv("JUS_COMPTES_AGENTS")+os.Getenv("JUS_COMPTES_ASSISTANTS") == "" {
 		return nil
 	}
 	labels := []*Label{}
@@ -188,7 +204,7 @@ func jusRefuserLabelsCopies(s *xorm.Session, a web.Auth, copies []*LabelTask) er
 
 // jusRefuserCloture refuse à un compte d'agent de clore une tâche.
 func jusRefuserCloture(s *xorm.Session, a web.Auth, tache int64) error {
-	agent, err := jusCompteAgent(s, a)
+	agent, err := jusCompteListe(s, a, "JUS_COMPTES_AGENTS")
 	if err != nil {
 		return err
 	}

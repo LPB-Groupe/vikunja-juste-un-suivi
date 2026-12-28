@@ -36,12 +36,15 @@ De l'habillage, et trois ajouts fonctionnels (en fin de liste) :
     `/jus/comptes`) le pose sur les comptes actifs qui ne l'ont pas encore ; rejouable sans effet.
 - **Comptes d'agents** ([`code/jus_agents.go`](code/jus_agents.go)) : un programme qui travaille avec
   son propre compte ne peut ni clore une tâche, ni poser un label réservé à une personne. Le serveur
-  répond 403, avec le motif, et l'écrit dans son journal (`[jus] refus`). Deux variables, sans effet
-  si la première est absente :
+  répond 403, avec le motif, et l'écrit dans son journal (`[jus] refus`). Sans effet si
+  aucun compte n'est listé :
   - `JUS_COMPTES_AGENTS` : noms d'utilisateur, séparés par des virgules. À tenir à jour si un compte
     est renommé. Leurs comptes robots et leurs liens de partage suivent la même règle ;
   - `JUS_LABELS_RESERVES` : titres de labels, séparés par des virgules, comparés sans tenir compte de
-    la casse, des accents ni des espaces.
+    la casse, des accents ni des espaces ;
+  - `JUS_COMPTES_ASSISTANTS` et `JUS_LABELS_RESERVES_ASSISTANTS` : même règle sur les labels, mais la
+    clôture reste permise. Pour un assistant qui mène ses tâches jusqu'au bout sans pouvoir les
+    valider.
 
 « Propulsé par Vikunja » reste affiché en bas du menu et mène ici.
 
